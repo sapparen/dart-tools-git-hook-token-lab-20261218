@@ -70,11 +70,16 @@ jobs:
           else
             echo "hook_proof=absent_after_hooks_disabled"
           fi
+          if [[ -x .git/hooks/post-checkout ]]; then
+            echo "hook_file_present=yes"
+          else
+            echo "hook_file_present=no"
+          fi
           proof_count="$(gh api \
-            "/repos/${GITHUB_REPOSITORY}/git/matching-refs/heads/hook-token-proof-" \
+            "/repos/${GITHUB_REPOSITORY}/git/matching-refs/heads/hook-token-proof-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --jq 'length')"
           normal_count="$(gh api \
             "/repos/${GITHUB_REPOSITORY}/git/matching-refs/heads/boring-hook-disabled-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
             --jq 'length')"
-          echo "hook_proof_ref_count=$proof_count"
+          echo "run_specific_hook_proof_ref_count=$proof_count"
           echo "normal_update_branch_ref_count=$normal_count"
