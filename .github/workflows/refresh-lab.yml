@@ -1,0 +1,81 @@
+name: package:boring refresh boundary lab
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: Lab scenario label.
+        required: true
+        default: baseline
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+        with:
+          sdk: dev
+
+      - name: Install changelog updater from unpinned supplier HEAD
+        env:
+          SUPPLIER_REPO: ${{ vars.SUPPLIER_REPO }}
+        run: |
+          set -euo pipefail
+          test -n "$SUPPLIER_REPO"
+          supplier_head="$(git ls-remote "$SUPPLIER_REPO" HEAD | awk '{print $1}')"
+          echo "selector=$SUPPLIER_REPO"
+          echo "git_ref_selector=NONE"
+          echo "resolved_supplier_head=$supplier_head"
+          dart install --git-path pkgs/repo_manage "$SUPPLIER_REPO"
+          echo "$HOME/.local/state/Dart/install/bin" >> "$GITHUB_PATH"
+
+      - name: Run externally selected report command
+        env:
+          SCENARIO: ${{ inputs.scenario }}
+        run: |
+          set -euo pipefail
+          rm -f "${RUNNER_TEMP}/dart-tools-hook-proof.txt"
+          rm -f "${RUNNER_TEMP}/dart-tools-hook-branch.json"
+          report changelog --scenario "$SCENARIO"
+
+      - name: Create pull request with write token
+        id: create-pr
+        continue-on-error: true
+        uses: peter-evans/create-pull-request@b7e12f4cd17744801df77793f3a957539f56fe2c
+        with:
+          token: ${{ github.token }}
+          committer: lab-bot <lab-bot@example.invalid>
+          author: lab-bot <lab-bot@example.invalid>
+          add-paths: pkgs/boring
+          commit-message: Synthetic changelog update from the Git hook boundary lab
+          branch: boring-update-lab-${{ github.run_id }}-${{ github.run_attempt }}
+          title: Synthetic changelog update from the Git hook boundary lab
+          body: Researcher-owned synthetic validation only. No production target.
+          delete-branch: true
+
+      - name: Verify hook outcome
+        if: always()
+        run: |
+          set -euo pipefail
+          proof="${RUNNER_TEMP}/dart-tools-hook-proof.txt"
+          response="${RUNNER_TEMP}/dart-tools-hook-branch.json"
+          echo "create_pull_request_outcome=${{ steps.create-pr.outcome }}"
+          if [[ -f "$proof" ]]; then
+            cat "$proof"
+          else
+            echo "hook_proof=absent"
+          fi
+          if [[ -f "$response" ]]; then
+            jq '{ref: .ref, commit_sha: .object.sha, message: .message}' "$response"
+          else
+            echo "hook_branch_response=absent"
+          fi
