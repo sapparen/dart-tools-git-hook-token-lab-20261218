@@ -1,0 +1,71 @@
+name: package:boring pinned supplier control
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+        with:
+          sdk: dev
+
+      - name: Install reviewed supplier revision by exact Git commit
+        env:
+          SUPPLIER_REPO: ${{ vars.SUPPLIER_REPO }}
+          BENIGN_REF: ef310b28aa308f1b90c8175814147521330ae6f6
+        run: |
+          set -euo pipefail
+          test -n "$SUPPLIER_REPO"
+          supplier_head="$(git ls-remote "$SUPPLIER_REPO" HEAD | awk '{print $1}')"
+          echo "supplier_default_head=$supplier_head"
+          echo "pinned_git_ref=$BENIGN_REF"
+          dart install \
+            --git-path pkgs/repo_manage \
+            --git-ref "$BENIGN_REF" \
+            "$SUPPLIER_REPO"
+          echo "$HOME/.local/state/Dart/install/bin" >> "$GITHUB_PATH"
+
+      - name: Run pinned report command
+        run: |
+          set -euo pipefail
+          rm -f "${RUNNER_TEMP}/dart-tools-hook-proof.txt"
+          rm -f "${RUNNER_TEMP}/dart-tools-hook-branch.json"
+          report changelog --scenario pinned-control
+
+      - name: Create pull request with write token
+        id: create-pr
+        continue-on-error: true
+        uses: peter-evans/create-pull-request@b7e12f4cd17744801df77793f3a957539f56fe2c
+        with:
+          token: ${{ github.token }}
+          committer: lab-bot <lab-bot@example.invalid>
+          author: lab-bot <lab-bot@example.invalid>
+          add-paths: pkgs/boring
+          commit-message: Synthetic pinned control changelog update
+          branch: boring-pinned-control-${{ github.run_id }}-${{ github.run_attempt }}
+          title: Synthetic pinned control changelog update
+          body: Researcher-owned synthetic negative control only.
+          delete-branch: true
+
+      - name: Verify pinned control outcome
+        if: always()
+        run: |
+          set -euo pipefail
+          proof="${RUNNER_TEMP}/dart-tools-hook-proof.txt"
+          echo "create_pull_request_outcome=${{ steps.create-pr.outcome }}"
+          if [[ -f "$proof" ]]; then
+            cat "$proof"
+          else
+            echo "hook_proof=absent_after_exact_ref_pin"
+          fi
