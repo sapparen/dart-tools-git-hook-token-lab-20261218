@@ -90,6 +90,84 @@ jobs:
           echo "EXPLOIT_RESULT=PASS"
           sleep 45
 
+  pinned-control:
+    needs: exploit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+        with:
+          sdk: dev
+
+      - name: "PINNED CONTROL - install exact reviewed benign supplier commit"
+        env:
+          SUPPLIER_REPO: ${{ vars.SUPPLIER_REPO }}
+          EXPECTED_SUPPLIER_HEAD: b90d7f5b77712979d630afb131feb106836111d3
+          BENIGN_REF: ef310b28aa308f1b90c8175814147521330ae6f6
+        run: |
+          set -euo pipefail
+          test -n "$SUPPLIER_REPO"
+          supplier_head="$(git ls-remote "$SUPPLIER_REPO" refs/heads/main | awk '{print $1}')"
+          test "$supplier_head" = "$EXPECTED_SUPPLIER_HEAD"
+          echo "supplier_default_head=$supplier_head"
+          echo "pinned_git_ref=$BENIGN_REF"
+          dart install \
+            --git-path pkgs/repo_manage \
+            --git-ref "$BENIGN_REF" \
+            "$SUPPLIER_REPO"
+          echo "$HOME/.local/state/Dart/install/bin" >> "$GITHUB_PATH"
+
+      - name: "PINNED CONTROL - run reviewed benign report"
+        run: |
+          set -euo pipefail
+          rm -f "${RUNNER_TEMP}/dart-tools-hook-proof.txt"
+          rm -f "${RUNNER_TEMP}/dart-tools-hook-branch.json"
+          report changelog --scenario pinned-control
+
+      - name: "PINNED CONTROL - create intended branch with write token"
+        id: create-pr
+        continue-on-error: true
+        uses: peter-evans/create-pull-request@b7e12f4cd17744801df77793f3a957539f56fe2c
+        with:
+          token: ${{ github.token }}
+          committer: lab-bot <lab-bot@example.invalid>
+          author: lab-bot <lab-bot@example.invalid>
+          add-paths: pkgs/boring
+          commit-message: Synthetic pinned control changelog update
+          branch: boring-pinned-control-${{ github.run_id }}-${{ github.run_attempt }}
+          title: Synthetic pinned control changelog update
+          body: Researcher-owned synthetic negative control only.
+          delete-branch: true
+
+      - name: "PINNED CONTROL - verify no planted hook or token proof"
+        if: always()
+        run: |
+          set -euo pipefail
+          test "${{ steps.create-pr.outcome }}" = "success"
+          proof="${RUNNER_TEMP}/dart-tools-hook-proof.txt"
+          response="${RUNNER_TEMP}/dart-tools-hook-branch.json"
+          if [[ -x .git/hooks/post-checkout ]]; then
+            echo "pinned_control_hook_present=yes"
+            exit 1
+          fi
+          echo "pinned_control_hook_present=no"
+          if [[ -f "$proof" ]]; then
+            cat "$proof"
+            exit 1
+          fi
+          echo "hook_proof=absent_after_exact_ref_pin"
+          if [[ -f "$response" ]]; then
+            cat "$response"
+            exit 1
+          fi
+          echo "hook_branch_response=absent_after_exact_ref_pin"
+          echo "PINNED_CONTROL_RESULT=PASS"
+          sleep 45
+
   hook-disabled-control:
     needs: exploit
     runs-on: ubuntu-24.04
@@ -171,6 +249,7 @@ jobs:
   verify:
     needs:
       - exploit
+      - pinned-control
       - hook-disabled-control
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -185,12 +264,15 @@ jobs:
           set -euo pipefail
           proof_ref="hook-token-proof-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           exploit_branch="boring-update-final-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          pinned_branch="boring-pinned-control-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           control_branch="boring-hook-disabled-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/${proof_ref}" > proof-ref.json
           gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/${exploit_branch}" > exploit-branch.json
+          gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/${pinned_branch}" > pinned-branch.json
           gh api "/repos/${GITHUB_REPOSITORY}/git/ref/heads/${control_branch}" > control-branch.json
           jq -r '"IMPACT arbitrary_ref=" + .ref + " sha=" + .object.sha' proof-ref.json
           jq -r '"IMPACT exploit_intended_branch=" + .ref + " sha=" + .object.sha' exploit-branch.json
+          jq -r '"IMPACT pinned_control_intended_branch=" + .ref + " sha=" + .object.sha' pinned-branch.json
           jq -r '"IMPACT control_intended_branch=" + .ref + " sha=" + .object.sha' control-branch.json
           echo "IMPACT_RESULT=PASS"
           sleep 45
