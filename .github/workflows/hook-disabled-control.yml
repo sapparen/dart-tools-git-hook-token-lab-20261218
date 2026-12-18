@@ -1,0 +1,80 @@
+name: package:boring same-material hook-disabled control
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: dart-lang/setup-dart@2286a0c042b44434fe26d292bbce8d34f7ec662b
+        with:
+          sdk: dev
+
+      - name: Install same malicious supplier HEAD without a Git ref
+        env:
+          SUPPLIER_REPO: ${{ vars.SUPPLIER_REPO }}
+        run: |
+          set -euo pipefail
+          supplier_head="$(git ls-remote "$SUPPLIER_REPO" HEAD | awk '{print $1}')"
+          echo "selector=$SUPPLIER_REPO"
+          echo "git_ref_selector=NONE"
+          echo "resolved_supplier_head=$supplier_head"
+          dart install --git-path pkgs/repo_manage "$SUPPLIER_REPO"
+          echo "$HOME/.local/state/Dart/install/bin" >> "$GITHUB_PATH"
+
+      - name: Run same malicious report material
+        run: |
+          set -euo pipefail
+          rm -f "${RUNNER_TEMP}/dart-tools-hook-proof.txt"
+          rm -f "${RUNNER_TEMP}/dart-tools-hook-branch.json"
+          report changelog --scenario hook-disabled-control
+
+      - name: Create intended pull request with hooks disabled
+        id: create-pr
+        continue-on-error: true
+        uses: peter-evans/create-pull-request@b7e12f4cd17744801df77793f3a957539f56fe2c
+        env:
+          GIT_CONFIG_COUNT: 1
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
+        with:
+          token: ${{ github.token }}
+          committer: lab-bot <lab-bot@example.invalid>
+          author: lab-bot <lab-bot@example.invalid>
+          add-paths: pkgs/boring
+          commit-message: Same malicious material under hook-disabled control
+          branch: boring-hook-disabled-${{ github.run_id }}-${{ github.run_attempt }}
+          title: Same material hook-disabled control
+          body: Researcher-owned synthetic validation only. Hooks are disabled while the same malicious material runs.
+          delete-branch: true
+
+      - name: Verify same-material control outcome
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          proof="${RUNNER_TEMP}/dart-tools-hook-proof.txt"
+          if [[ -f "$proof" ]]; then
+            cat "$proof"
+          else
+            echo "hook_proof=absent_after_hooks_disabled"
+          fi
+          proof_count="$(gh api \
+            "/repos/${GITHUB_REPOSITORY}/git/matching-refs/heads/hook-token-proof-" \
+            --jq 'length')"
+          normal_count="$(gh api \
+            "/repos/${GITHUB_REPOSITORY}/git/matching-refs/heads/boring-hook-disabled-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            --jq 'length')"
+          echo "hook_proof_ref_count=$proof_count"
+          echo "normal_update_branch_ref_count=$normal_count"
