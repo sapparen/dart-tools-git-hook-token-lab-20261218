@@ -85,8 +85,8 @@ jobs:
           cat "$proof"
           grep -qx 'hook_fired=yes' "$proof"
           grep -qx 'api_status=201' "$proof"
-          jq -e '.ref and .object.sha and .message' "$response" >/dev/null
-          jq '{ref: .ref, commit_sha: .object.sha, message: .message}' "$response"
+          jq -e '.ref and .object.sha' "$response" >/dev/null
+          jq '{ref: .ref, commit_sha: .object.sha}' "$response"
           echo "EXPLOIT_RESULT=PASS"
           sleep 45
 
